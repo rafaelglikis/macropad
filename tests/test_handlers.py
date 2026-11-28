@@ -844,6 +844,32 @@ class KeyboardHandlerLayerTests(unittest.TestCase):
 
         self.assert_submitted_commands(*(['repeat-command'] * 3))
 
+    def test_aliased_key_runs_binding_written_with_either_name(self):
+        for key_name in ('KEY_MUTE', 'KEY_MIN_INTERESTING'):
+            with self.subTest(key_name):
+                self.run_command.reset_mock()
+                handler = KeyboardHandler(
+                    self._keyboard_config({key_name: 'mute-command'}),
+                    clock=self.clock,
+                    action_executor=self.action_executor,
+                )
+
+                self._tap(handler, ecodes.KEY_MUTE)
+
+                self.assert_submitted_commands('mute-command')
+
+    def test_button_events_are_ignored(self):
+        handler = KeyboardHandler(
+            self._keyboard_config({'KEY_A': 'a-command'}),
+            clock=self.clock,
+            action_executor=self.action_executor,
+        )
+
+        self._tap(handler, ecodes.BTN_LEFT)
+        self._tap(handler, ecodes.KEY_A)
+
+        self.assert_submitted_commands('a-command')
+
     def test_down_and_up_binding_runs_each_event_immediately(self):
         cases = {
             'quick tap': [1, 0],

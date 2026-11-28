@@ -26,9 +26,10 @@ keys are errors. `device` must be a non-empty string. `version` may be the strin
 `1`; omitted versions default to 1. A complete merged device configuration must contain at least one
 base action.
 
-Use any key name exported by Linux evdev, such as `KEY_A`, `KEY_UP`, or `KEY_PLAYPAUSE`. A command
-string is shorthand for an `up` action. An event can run one command string or a non-empty list of
-commands, which are submitted in the listed order as independent detached processes. See
+Use any key name exported by Linux evdev, such as `KEY_A`, `KEY_UP`, or `KEY_PLAYPAUSE`. Some keys have two evdev names,
+such as `KEY_MUTE` and `KEY_MIN_INTERESTING`. Either name binds the key, and naming the same key twice is an error.
+`macropad monitor` prints both names. A command string is shorthand for an `up` action. An event can run one command
+string or a non-empty list of commands, which are submitted in the listed order as independent detached processes. See
 [Action Execution And Security](security.md) for how Macropad runs them.
 
 ## Events

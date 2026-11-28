@@ -4,6 +4,7 @@ import unittest
 
 from macropad import profiles
 from macropad.config import FrozenDict
+from macropad.keycodes import PRIMARY_KEY_NAMES
 
 
 class ProfileTests(unittest.TestCase):
@@ -264,6 +265,59 @@ class ProfileTests(unittest.TestCase):
             profiles.validate_profile_data(profile_data, source='broken.yml')
 
         self.assertIn('broken.yml: bindings.KEY_A.tap: unsupported event', str(context.exception))
+
+    def test_validation_accepts_either_name_of_an_aliased_key(self):
+        primary_name = PRIMARY_KEY_NAMES['KEY_MUTE']
+        for key_name in ('KEY_MUTE', 'KEY_MIN_INTERESTING'):
+            with self.subTest(key_name):
+                profile_data = self._profile_data(
+                    bindings={
+                        key_name: {
+                            'up': 'base-command',
+                            'layers': {
+                                'mod': 'layer-command',
+                            },
+                        },
+                    }
+                )
+
+                keyboard = profiles.validate_profile_data(profile_data).keyboard
+
+                self.assertEqual([primary_name], list(keyboard.bindings))
+                self.assertEqual([primary_name], list(keyboard.layers['mod'].bindings))
+
+    def test_validation_rejects_two_names_of_the_same_key(self):
+        profile_data = self._profile_data(
+            bindings={
+                'KEY_MUTE': 'a-command',
+                'KEY_MIN_INTERESTING': 'another-command',
+            }
+        )
+
+        with self.assertRaises(profiles.ProfileValidationError) as context:
+            profiles.validate_profile_data(profile_data, source='broken.yml')
+
+        self.assertEqual(
+            'broken.yml: bindings.KEY_MIN_INTERESTING: names the same key as KEY_MUTE',
+            str(context.exception),
+        )
+
+    def test_fragments_naming_one_key_differently_conflict_on_the_same_event(self):
+        fragments = [
+            profiles.validate_profile_data(
+                self._profile_data(bindings={key_name: command}),
+                source=source,
+            )
+            for source, key_name, command in (
+                ('first.yml', 'KEY_MUTE', 'a-command'),
+                ('second.yml', 'KEY_MIN_INTERESTING', 'another-command'),
+            )
+        ]
+
+        with self.assertRaises(profiles.ProfileValidationError) as context:
+            profiles.merge_data(fragments)
+
+        self.assertIn('second.yml', str(context.exception))
 
     def test_validation_rejects_unknown_key_name(self):
         profile_data = self._profile_data(

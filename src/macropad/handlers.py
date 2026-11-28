@@ -12,6 +12,7 @@ from evdev import InputEvent, KeyEvent
 from . import notifications
 from .actions import ActionExecutor
 from .config import BindingConfig, KeyboardConfig
+from .keycodes import key_names
 
 DELAYED_EVENTS = {'hold', 'double_tap', 'triple_tap'}
 CONTEXT_COMMAND_TIMEOUT_SECONDS = 0.1
@@ -70,7 +71,15 @@ class KeyboardHandler:
         if not isinstance(event, KeyEvent):
             return
 
-        code = evdev.ecodes.KEY[e.code]
+        names = key_names(e.code)
+        if not names:
+            logger.debug(
+                'ignoring input event without a key name',
+                extra=self._context(code=e.code),
+            )
+            return
+
+        code = names[0]
         try:
             if self._handle_activation_key_event(event, code):
                 return

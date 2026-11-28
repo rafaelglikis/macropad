@@ -11,6 +11,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Ran `down` and `up` immediately when a binding contains both, so push-to-talk bindings always get a paired press and
   release action instead of losing one of them.
+- Accepted keys with two evdev names, such as `KEY_MUTE`, in profiles, `macropad monitor`, and `macropad init`.
+- Stopped mouse-button events from crashing a keyboard worker; they are now ignored.
 
 ## [0.4.1] - 2026-11-22
 

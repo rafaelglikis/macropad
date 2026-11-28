@@ -7,6 +7,7 @@ from evdev import ecodes
 
 from .. import interceptor, profiles
 from ..config import ProfileValidationError
+from ..keycodes import key_names
 from . import profile_files, service
 
 EVENT_NAMES = {
@@ -17,16 +18,14 @@ EVENT_NAMES = {
 
 
 def _key_name(code: int) -> str:
-    key_name = ecodes.KEY.get(code, f'KEY_{code}')
-    if isinstance(key_name, list):
-        if not key_name:
-            return f'KEY_{code}'
-        primary_name, *aliases = key_name
-        if aliases:
-            label = 'alias' if len(aliases) == 1 else 'aliases'
-            return f'{primary_name} ({label}: {", ".join(aliases)})'
-        return primary_name
-    return key_name
+    names = key_names(code)
+    if not names:
+        return f'KEY_{code}'
+    primary_name, *aliases = names
+    if aliases:
+        label = 'alias' if len(aliases) == 1 else 'aliases'
+        return f'{primary_name} ({label}: {", ".join(aliases)})'
+    return primary_name
 
 
 def _configured_device_names() -> set[str]:
