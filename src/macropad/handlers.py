@@ -89,10 +89,8 @@ class KeyboardHandler:
                 return
 
             self.event_logs.setdefault(code, []).append(event)
-            is_simple_binding = len(binding.actions) == 1 and binding.actions.keys().isdisjoint(
-                DELAYED_EVENTS
-            )
-            if is_simple_binding:
+            is_immediate_binding = binding.actions.keys().isdisjoint(DELAYED_EVENTS)
+            if is_immediate_binding:
                 self.handle_event_now(event, code, binding, layer_generation, resolved_layer)
             else:
                 self.handle_event(event, code, binding, layer_generation, resolved_layer)

@@ -41,9 +41,9 @@ commands, which are submitted in the listed order as independent detached proces
 | `double_tap` | Runs after two press/release pairs occur within the multi-tap resolution window.                 |
 | `triple_tap` | Runs after three press/release pairs occur within the multi-tap resolution window.               |
 
-Bindings with multiple event choices or requiring hold or multi-tap resolution wait for the multi-tap window, a quiet
-period of 200 ms by default. [Timing](#timing) configures it. Simple bindings containing one immediate event run without
-that delay.
+Bindings containing `hold`, `double_tap`, or `triple_tap` wait for the multi-tap window, a quiet period of 200 ms by
+default. [Timing](#timing) configures it. Bindings containing only `down`, `up`, or both run each event immediately,
+which [Push To Talk](#push-to-talk) relies on.
 
 ```yaml
 device: My Macro Keyboard
@@ -57,6 +57,30 @@ bindings:
     up: notify-send Macropad 'Released normally'
     hold: notify-send Macropad 'Held and released'
 ```
+
+## Push To Talk
+
+A binding with both `down` and `up` runs one action when the key goes down and the other when it comes up. Both run
+immediately and once per press, and Macropad ignores key repeat while the key is held:
+
+```yaml
+device: My Macro Keyboard
+version: '1'
+bindings:
+  KEY_M:
+    down: wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 0
+    up: wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 1
+```
+
+This unmutes the default microphone while `KEY_M` is held and mutes it again on release.
+
+Keep `hold`, `double_tap`, and `triple_tap` off a push-to-talk key. A binding with any of them resolves to one event
+per press, so the press and release actions no longer pair up. A [layer](#layers) can give the same key a different
+`down` and `up` pair.
+
+Use commands that set a state, such as mute on and mute off, instead of one toggle command run twice. Actions are
+independent detached processes, and Macropad drops an action at the [concurrency limit](security.md). A dropped toggle
+inverts every later press, while the next press or release corrects a dropped set-state command.
 
 ## Timing
 
