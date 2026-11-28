@@ -844,6 +844,36 @@ class KeyboardHandlerLayerTests(unittest.TestCase):
 
         self.assert_submitted_commands(*(['repeat-command'] * 3))
 
+    def test_down_and_up_binding_runs_each_event_immediately(self):
+        cases = {
+            'quick tap': [1, 0],
+            'held with key repeat': [1, 2, 2, 0],
+        }
+        for name, event_values in cases.items():
+            with self.subTest(name):
+                self.run_command.reset_mock()
+                handler = KeyboardHandler(
+                    self._keyboard_config(
+                        {
+                            'KEY_A': {
+                                'down': 'press-command',
+                                'up': 'release-command',
+                            },
+                        }
+                    ),
+                    clock=self.clock,
+                    action_executor=self.action_executor,
+                )
+
+                handler.handle(self._event(ecodes.KEY_A, event_values[0]))
+                self.assert_submitted_commands('press-command')
+                for event_value in event_values[1:]:
+                    handler.handle(self._event(ecodes.KEY_A, event_value))
+
+                self.assert_submitted_commands('press-command', 'release-command')
+                self._advance(handler, 0.3)
+                self.assert_submitted_commands('press-command', 'release-command')
+
     def test_hold_binding_fires_once_without_corrupting_next_tap(self):
         handler = KeyboardHandler(
             self._keyboard_config(
