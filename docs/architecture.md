@@ -226,11 +226,12 @@ sequenceDiagram
     Executor->>Executor: reap completed actions
 ```
 
-Simple `up` or `down` bindings can execute immediately. Bindings involving hold, double-tap, or
-triple-tap resolution use the profile's `multi_tap_ms` monotonic deadline and are advanced by
-`KeyboardHandler.tick()` on the listener thread. One-shot layers use `one_shot_timeout_ms` through
-the same threadless mechanism. Omitted timing fields retain the 200 ms and 5,000 ms defaults. Hold
-recognition deliberately remains based on evdev kernel-repeat events rather than elapsed time.
+Bindings with only `up` or `down` events execute immediately. `KeyboardHandler.tick()` resolves the others on the
+listener thread from monotonic deadlines. A press that is still down after `hold_ms` runs `hold`, and the release of a
+binding with double-tap or triple-tap events is counted once `multi_tap_ms` has passed without another event. One-shot
+layers use `one_shot_timeout_ms` through the same threadless mechanism. Omitted timing fields retain the 250 ms, 200 ms,
+and 5,000 ms defaults. Hold recognition is timed from the press and ignores evdev kernel-repeat events. The handler
+drops the repeats and the release of a key whose hold ran, because the hold may have changed the active layer.
 
 Manual layers resolve first, followed by the command-selected context layer and then base bindings.
 Each `LayerConfig` stops fallback when set to `fallback: none`. Context commands are trusted shell

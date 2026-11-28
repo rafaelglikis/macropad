@@ -34,17 +34,20 @@ string or a non-empty list of commands, which are submitted in the listed order 
 
 ## Events
 
-| Event        | Behavior                                                                                         |
-|--------------|--------------------------------------------------------------------------------------------------|
-| `down`       | Runs on key press. A binding containing only `down` also repeats on kernel key-repeat events.    |
-| `up`         | Runs when the key is released.                                                                   |
-| `hold`       | Resolves when evdev reports that the key was held; this depends on the keyboard repeat behavior. |
-| `double_tap` | Runs after two press/release pairs occur within the multi-tap resolution window.                 |
-| `triple_tap` | Runs after three press/release pairs occur within the multi-tap resolution window.               |
+| Event        | Behavior                                                                                            |
+|--------------|-----------------------------------------------------------------------------------------------------|
+| `down`       | Runs on key press. A binding containing only `down` also repeats on kernel key-repeat events.       |
+| `up`         | Runs on key release, unless that press ran `hold` or the release belongs to a double or triple tap. |
+| `hold`       | Runs once while the key is still down, when it has been held for the hold threshold.                |
+| `double_tap` | Runs after two press/release pairs occur within the multi-tap resolution window.                    |
+| `triple_tap` | Runs after three press/release pairs occur within the multi-tap resolution window.                  |
 
-Bindings containing `hold`, `double_tap`, or `triple_tap` wait for the multi-tap window, a quiet period of 200 ms by
-default. [Timing](#timing) configures it. Bindings containing only `down`, `up`, or both run each event immediately,
-which [Push To Talk](#push-to-talk) relies on.
+Bindings containing `double_tap` or `triple_tap` wait for the multi-tap window after each release, a quiet period of
+200 ms by default, before counting the taps. `hold` is timed from the press, 250 ms by default, and does not depend on
+keyboard key repeat. Releasing the key after its `hold` ran does nothing more. Only the first press of a multi-tap
+sequence can become a hold. A binding with `hold` and no multi-tap event runs `up` as soon as the key is released
+early. [Timing](#timing) configures both periods. Bindings containing only `down`, `up`, or both run each event
+immediately, which [Push To Talk](#push-to-talk) relies on.
 
 ```yaml
 device: My Macro Keyboard
@@ -56,7 +59,7 @@ bindings:
     triple_tap: notify-send Macropad 'Triple tap'
   KEY_D:
     up: notify-send Macropad 'Released normally'
-    hold: notify-send Macropad 'Held and released'
+    hold: notify-send Macropad 'Held'
 ```
 
 ## Push To Talk
@@ -75,9 +78,9 @@ bindings:
 
 This unmutes the default microphone while `KEY_M` is held and mutes it again on release.
 
-Keep `hold`, `double_tap`, and `triple_tap` off a push-to-talk key. A binding with any of them resolves to one event
-per press, so the press and release actions no longer pair up. A [layer](#layers) can give the same key a different
-`down` and `up` pair.
+Keep `hold`, `double_tap`, and `triple_tap` off a push-to-talk key. With any of them `up` no longer runs on every
+release, so the press and release actions stop pairing up. A [layer](#layers) can give the same key a different `down`
+and `up` pair.
 
 Use commands that set a state, such as mute on and mute off, instead of one toggle command run twice. Actions are
 independent detached processes, and Macropad drops an action at the [concurrency limit](security.md). A dropped toggle
@@ -85,14 +88,15 @@ inverts every later press, while the next press or release corrects a dropped se
 
 ## Timing
 
-Timing configuration is optional. Profiles without it use a 200 ms multi-tap window and a five-second one-shot timeout.
-Configure either or both fields at the top level:
+Timing configuration is optional. Profiles without it use a 200 ms multi-tap window, a 250 ms hold threshold, and a
+five-second one-shot timeout. Configure any of the fields at the top level:
 
 ```yaml
 device: My Macro Keyboard
 version: '1'
 timing:
   multi_tap_ms: 300
+  hold_ms: 400
   one_shot_timeout_ms: 8000
 bindings:
   KEY_C:
@@ -106,15 +110,15 @@ layers:
       KEY_H: notify-send Macropad Left
 ```
 
-| Field                 | Range          | Default  | Behavior                                                                                                  |
-|-----------------------|----------------|----------|-----------------------------------------------------------------------------------------------------------|
-| `multi_tap_ms`        | 1–5,000 ms     | 200 ms   | Quiet period after the latest event before a binding that needs hold or multi-tap resolution is resolved. |
-| `one_shot_timeout_ms` | 1–3,600,000 ms | 5,000 ms | Idle time a one-shot layer waits for its next key before deactivating.                                    |
+| Field                 | Range          | Default  | Behavior                                                                                     |
+|-----------------------|----------------|----------|----------------------------------------------------------------------------------------------|
+| `multi_tap_ms`        | 1–5,000 ms     | 200 ms   | Quiet period after a release before a binding with `double_tap` or `triple_tap` is resolved. |
+| `hold_ms`             | 1–5,000 ms     | 250 ms   | Time a key must stay down before its `hold` action runs.                                     |
+| `one_shot_timeout_ms` | 1–3,600,000 ms | 5,000 ms | Idle time a one-shot layer waits for its next key before deactivating.                       |
 
-Increasing `multi_tap_ms` gives slower taps more time to form double- or triple-tap sequences, but
-also delays single-tap and hold resolution for bindings that contain those event choices. Hold
-detection itself remains based on evdev kernel-repeat events, so this setting does not turn hold into
-a duration-based action. One-shot timing is cancelled once a key claims the layer; that key completes
+Increasing `multi_tap_ms` gives slower taps more time to form double- or triple-tap sequences, but also delays the
+single tap of bindings that contain those events. Increasing `hold_ms` makes an accidental hold less likely and delays
+every `hold` action by the same amount. One-shot timing is cancelled once a key claims the layer; that key completes
 normally and then deactivates the layer.
 
 ## Application Context

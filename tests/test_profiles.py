@@ -48,6 +48,7 @@ class ProfileTests(unittest.TestCase):
         profile_config = profiles.validate_profile_data(self._profile_data())
 
         self.assertEqual(200, profile_config.keyboard.timing.multi_tap_ms)
+        self.assertEqual(250, profile_config.keyboard.timing.hold_ms)
         self.assertEqual(5000, profile_config.keyboard.timing.one_shot_timeout_ms)
         self.assertNotIn('timing', profile_config.to_data())
 
@@ -56,15 +57,21 @@ class ProfileTests(unittest.TestCase):
             self._profile_data(
                 timing={
                     'multi_tap_ms': 350,
+                    'hold_ms': 400,
                     'one_shot_timeout_ms': 7000,
                 }
             )
         )
 
         self.assertEqual(350, profile_config.keyboard.timing.multi_tap_ms)
+        self.assertEqual(400, profile_config.keyboard.timing.hold_ms)
         self.assertEqual(7000, profile_config.keyboard.timing.one_shot_timeout_ms)
         self.assertEqual(
-            {'multi_tap_ms': 350, 'one_shot_timeout_ms': 7000},
+            {
+                'multi_tap_ms': 350,
+                'hold_ms': 400,
+                'one_shot_timeout_ms': 7000,
+            },
             profile_config.to_data()['timing'],
         )
 
@@ -80,6 +87,7 @@ class ProfileTests(unittest.TestCase):
             (None, 'timing: expected a timing mapping'),
             ({'unknown': 1}, 'timing.unknown: unsupported timing field'),
             ({'multi_tap_ms': 0}, 'timing.multi_tap_ms: expected an integer from 1 to 5000'),
+            ({'hold_ms': 5001}, 'timing.hold_ms: expected an integer from 1 to 5000'),
             (
                 {'one_shot_timeout_ms': 3_600_001},
                 'timing.one_shot_timeout_ms: expected an integer from 1 to 3600000',
@@ -564,7 +572,10 @@ class ProfileTests(unittest.TestCase):
         second = profiles.validate_profile_data(
             self._profile_data(
                 bindings={'KEY_B': 'b-command'},
-                timing={'one_shot_timeout_ms': 7000},
+                timing={
+                    'hold_ms': 400,
+                    'one_shot_timeout_ms': 7000,
+                },
             ),
             source='second.yml',
         )
@@ -572,6 +583,7 @@ class ProfileTests(unittest.TestCase):
         merged = profiles.merge_data([first, second])
 
         self.assertEqual(350, merged.keyboard.timing.multi_tap_ms)
+        self.assertEqual(400, merged.keyboard.timing.hold_ms)
         self.assertEqual(7000, merged.keyboard.timing.one_shot_timeout_ms)
 
     def test_merge_combines_context_mappings_from_profile_fragments(self):
