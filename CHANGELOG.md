@@ -7,6 +7,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-28
+
 ### Added
 
 - Added the `timing.hold_ms` profile setting for the hold threshold, 250 ms by default.
@@ -21,6 +23,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `down` now runs on every press in bindings that also contain `hold`, `double_tap`, or `triple_tap`.
 - A key now keeps the binding its press resolved to until it is released, so a layer change while the key is down no
   longer changes what its repeats and release run.
+- Moved detailed documentation from the README into `docs/`; CLI messages now link to the online profile reference.
 
 ### Fixed
 
@@ -30,12 +33,6 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Stopped mouse-button events from crashing a keyboard worker; they are now ignored.
 - Rejected a momentary layer key that gains another event from a second profile fragment, which left the layer active
   after the key was released.
-
-## [0.4.1] - 2026-11-22
-
-### Changed
-
-- Moved detailed documentation from the README into `docs/`; CLI messages now link to the online profile reference.
 
 ## [0.4.0] - 2026-11-22
 
@@ -110,8 +107,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Published the `poor-mans-macropad` distribution to PyPI with `macropad` console and module entry
   points, MIT licensing, release automation, and artifact verification.
 
-[Unreleased]: https://github.com/rafaelglikis/macropad/compare/v0.4.1...HEAD
-[0.4.1]: https://github.com/rafaelglikis/macropad/compare/v0.4.0...v0.4.1
+[Unreleased]: https://github.com/rafaelglikis/macropad/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/rafaelglikis/macropad/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/rafaelglikis/macropad/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/rafaelglikis/macropad/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/rafaelglikis/macropad/compare/v0.2.0...v0.2.1
