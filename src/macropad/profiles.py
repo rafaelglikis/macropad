@@ -19,6 +19,7 @@ EVENT_NAMES = {'up', 'down', 'hold', 'double_tap', 'triple_tap'}
 TOGGLE_EVENT_NAMES = {'up', 'double_tap', 'triple_tap'}
 TIMING_BOUNDS = {
     'multi_tap_ms': (1, 5000),
+    'hold_ms': (1, 5000),
     'one_shot_timeout_ms': (1, 3_600_000),
 }
 
@@ -530,8 +531,7 @@ def merge_data(profile_datas: list[ProfileConfig]) -> ProfileConfig:
     merged_context = None
     default_timing = TimingConfig()
     merged_timing_values = {
-        'multi_tap_ms': default_timing.multi_tap_ms,
-        'one_shot_timeout_ms': default_timing.one_shot_timeout_ms,
+        field_name: getattr(default_timing, field_name) for field_name in TIMING_BOUNDS
     }
     merged_timing_fields = set()
 

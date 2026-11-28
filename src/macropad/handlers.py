@@ -14,7 +14,12 @@ from .actions import ActionExecutor
 from .config import BindingConfig, KeyboardConfig
 from .keycodes import key_names
 
-DELAYED_EVENTS = {'hold', 'double_tap', 'triple_tap'}
+MULTI_TAP_EVENTS = {'double_tap', 'triple_tap'}
+TAP_EVENT_NAMES = {
+    1: 'up',
+    2: 'double_tap',
+}
+SEQUENCE_EVENTS = {'hold'} | MULTI_TAP_EVENTS
 CONTEXT_COMMAND_TIMEOUT_SECONDS = 0.1
 logger = logging.getLogger(__name__)
 
@@ -28,6 +33,23 @@ class LayerSnapshot:
     one_shot_key: str | None
     deadline: float | None
     previous: 'LayerSnapshot | None'
+
+
+@dataclass(frozen=True)
+class KeyState:
+    """A key's latest press or release, the binding it resolved to, and its unresolved sequence."""
+
+    event: KeyEvent
+    binding: BindingConfig
+    layer_generation: int | None
+    resolved_layer: str | None
+    taps: int = 0
+    deadline: float | None = None
+    held: bool = False
+
+    @property
+    def pressed(self) -> bool:
+        return self.event.event.value == self.event.key_down
 
 
 class KeyboardHandler:
@@ -50,6 +72,7 @@ class KeyboardHandler:
             action_executor if action_executor is not None else ActionExecutor(device=device)
         )
         self._multi_tap_seconds = config.timing.multi_tap_ms / 1000
+        self._hold_seconds = config.timing.hold_ms / 1000
         self._one_shot_timeout_seconds = config.timing.one_shot_timeout_ms / 1000
         self._context_resolver = context_resolver or self._run_context_command
 
@@ -62,8 +85,7 @@ class KeyboardHandler:
         self._layer_deadline = None
         self._momentary_previous = None
         self._layer_generation = 0
-        self.event_logs = {}
-        self._pending_events = {}
+        self._key_states: dict[str, KeyState] = {}
         self._key_context_layers = {}
 
     def handle(self, e: InputEvent):
@@ -81,6 +103,9 @@ class KeyboardHandler:
 
         code = names[0]
         try:
+            if self._swallow_held_key_event(event, code):
+                return
+
             if self._handle_activation_key_event(event, code):
                 return
 
@@ -97,15 +122,23 @@ class KeyboardHandler:
             if not self._claim_one_shot_layer(code):
                 return
 
-            self.event_logs.setdefault(code, []).append(event)
-            is_immediate_binding = binding.actions.keys().isdisjoint(DELAYED_EVENTS)
-            if is_immediate_binding:
-                self.handle_event_now(event, code, binding, layer_generation, resolved_layer)
+            state = KeyState(
+                event=event,
+                binding=binding,
+                layer_generation=layer_generation,
+                resolved_layer=resolved_layer,
+            )
+            if binding.actions.keys().isdisjoint(SEQUENCE_EVENTS):
+                self._handle_immediate_event(code, state)
             else:
-                self.handle_event(event, code, binding, layer_generation, resolved_layer)
+                self._handle_sequence_event(code, state)
         finally:
             if event.event.value == event.key_up:
                 self._key_context_layers.pop(code, None)
+                # Whichever binding the release resolved to, a released key no longer times a hold.
+                state = self._key_states.get(code)
+                if state is not None and state.pressed:
+                    del self._key_states[code]
 
     def _resolve_binding(self, code, context_layer=None):
         if self.active_layer:
@@ -197,20 +230,56 @@ class KeyboardHandler:
             return None
         return stdout.strip() or None
 
-    def handle_event(
-        self,
-        event: KeyEvent,
-        code,
-        binding: BindingConfig,
-        layer_generation,
-        resolved_layer,
-    ):
-        self._pending_events[code] = (
-            self._clock() + self._multi_tap_seconds,
-            event,
-            binding,
-            layer_generation,
-            resolved_layer,
+    def _swallow_held_key_event(self, event: KeyEvent, code) -> bool:
+        """Drop the repeats and the release of a key whose hold already ran.
+
+        The hold may have changed the layer, so these events must not reach the key's new binding.
+        """
+        state = self._key_states.get(code)
+        if state is None or not state.held or event.event.value == event.key_down:
+            return False
+        if event.event.value == event.key_up:
+            del self._key_states[code]
+            self._finish_one_shot_layer(event, code, self._layer_generation)
+        return True
+
+    def _handle_immediate_event(self, code, state: KeyState):
+        event = state.event
+        if event.event.value == event.key_up:
+            self._run_event(code, state, 'up')
+        # Only a binding with nothing but `down` repeats while its key is held.
+        elif event.event.value == event.key_down or state.binding.actions.keys() == {'down'}:
+            self._run_event(code, state, 'down')
+
+    def _handle_sequence_event(self, code, state: KeyState):
+        event = state.event
+        if event.event.value == event.key_hold:
+            # A hold is timed from the press, so kernel key repeat says nothing new.
+            return
+
+        previous = self._key_states.get(code)
+        if event.event.value == event.key_down:
+            taps = previous.taps if previous and not previous.held else 0
+            # Only the first press of a sequence can become a hold; later ones count taps.
+            times_hold = 'hold' in state.binding.actions and taps == 0
+            self._key_states[code] = replace(
+                state,
+                taps=taps,
+                deadline=self._clock() + self._hold_seconds if times_hold else None,
+            )
+            if 'down' in state.binding.actions:
+                self._run_event(code, state, 'down')
+            return
+
+        if state.binding.actions.keys().isdisjoint(MULTI_TAP_EVENTS):
+            self._key_states.pop(code, None)
+            self._run_event(code, state, 'up')
+            return
+
+        self._key_states[code] = replace(
+            state,
+            taps=(previous.taps if previous else 0) + 1,
+            deadline=self._clock() + self._multi_tap_seconds,
         )
 
     def tick(self):
@@ -219,14 +288,20 @@ class KeyboardHandler:
         due_codes = sorted(
             (
                 code
-                for code, (deadline, _, _, _, _) in self._pending_events.items()
-                if deadline <= now
+                for code, state in self._key_states.items()
+                if state.deadline is not None and state.deadline <= now
             ),
-            key=lambda code: self._pending_events[code][0],
+            key=lambda code: self._key_states[code].deadline,
         )
         for code in due_codes:
-            _, event, binding, layer_generation, resolved_layer = self._pending_events.pop(code)
-            self.handle_event_now(event, code, binding, layer_generation, resolved_layer)
+            state = self._key_states[code]
+            if state.pressed:
+                # The state stays until the release, which must not run anything more.
+                self._key_states[code] = replace(state, deadline=None, held=True)
+                self._run_event(code, state, 'hold')
+            else:
+                del self._key_states[code]
+                self._run_event(code, state, TAP_EVENT_NAMES.get(state.taps, 'triple_tap'))
 
         if self._layer_deadline is not None and self._layer_deadline <= now:
             self.deactivate_layer()
@@ -234,37 +309,24 @@ class KeyboardHandler:
     def shutdown(self):
         self.action_executor.shutdown()
 
-    def handle_event_now(
-        self,
-        event: KeyEvent,
-        code,
-        binding: BindingConfig,
-        layer_generation,
-        resolved_layer,
-    ):
+    def _run_event(self, code, state: KeyState, event_name: str):
+        layer_generation = state.layer_generation
         if layer_generation is not None and layer_generation != self._layer_generation:
-            self.event_logs.pop(code, None)
             return
 
         try:
-            event_value = self._map_event(event, self.event_logs.get(code, []))
-            only_has_key_for_down = len(binding.actions) == 1 and 'down' in binding.actions
-            if only_has_key_for_down and event_value == 'hold':
-                event_value = 'down'
-
-            self.event_logs.pop(code, None)
-            if event_value not in binding.actions:
+            if event_name not in state.binding.actions:
                 logger.debug(
                     'no binding for resolved event',
-                    extra=self._context(key=code, event=event_value),
+                    extra=self._context(key=code, event=event_name),
                 )
                 return
 
             logger.debug(
                 'actions resolved for input event',
-                extra=self._context(key=code, event=event_value),
+                extra=self._context(key=code, event=event_name),
             )
-            for command in binding.actions[event_value]:
+            for command in state.binding.actions[event_name]:
                 if command.startswith('^'):
                     self.execute_handler_command(command[1:], code)
                 else:
@@ -272,19 +334,19 @@ class KeyboardHandler:
                         'submitting action',
                         extra=self._context(
                             key=code,
-                            event=event_value,
+                            event=event_name,
                             command=command,
-                            layer=resolved_layer,
+                            layer=state.resolved_layer,
                         ),
                     )
                     self.action_executor.submit(
                         command,
                         key=code,
-                        event=event_value,
-                        layer=resolved_layer,
+                        event=event_name,
+                        layer=state.resolved_layer,
                     )
         finally:
-            self._finish_one_shot_layer(event, code, layer_generation)
+            self._finish_one_shot_layer(state.event, code, layer_generation)
 
     def _claim_one_shot_layer(self, code):
         if not self.active_layer or not self.layer_once or code == self.layer_activation_key:
@@ -463,43 +525,6 @@ class KeyboardHandler:
 
     def _cancel_layer_deadline(self):
         self._layer_deadline = None
-
-    def _map_event(self, e: KeyEvent, event_logs) -> str:
-        if self._is_hold_event(e, event_logs):
-            return 'hold'
-        if self.is_nth_tap(e, 3, event_logs):
-            return 'triple_tap'
-        if self.is_nth_tap(e, 2, event_logs):
-            return 'double_tap'
-        if e.event.value == e.key_up:
-            return 'up'
-        if e.event.value == e.key_down:
-            return 'down'
-        return ''
-
-    def _is_hold_event(self, e, event_logs):
-        is_proper_hold_event = e.event.value == e.key_hold
-        is_up_event_that_follows_hold_event = (
-            len(event_logs) >= 2
-            and event_logs[-2].event.value == e.key_hold
-            and event_logs[-2].event.code == e.event.code
-        )
-
-        return is_proper_hold_event or is_up_event_that_follows_hold_event
-
-    def is_nth_tap(self, e, n, event_logs):
-        history_length = 2 * n
-        recent_event_logs = event_logs[-history_length:]
-        if len(recent_event_logs) < history_length:
-            return False
-        for i, recent_event in enumerate(recent_event_logs):
-            if e.event.code != recent_event.event.code:
-                return False
-            is_even = i % 2 == 0
-            expected_event = e.key_down if is_even else e.key_up
-            if expected_event != recent_event.event.value:
-                return False
-        return True
 
     def execute_handler_command(self, command, code):
         command_with_args = command.split()

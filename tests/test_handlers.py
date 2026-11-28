@@ -571,7 +571,7 @@ class KeyboardHandlerLayerTests(unittest.TestCase):
         handler = self._create_handler(
             {
                 'up': 'layer-up-command',
-                'hold': 'layer-hold-command',
+                'double_tap': 'layer-double-tap-command',
             }
         )
         self._activate_layer(handler)
@@ -627,7 +627,7 @@ class KeyboardHandlerLayerTests(unittest.TestCase):
         self._advance(handler, 0.02)
         self.assertIsNone(handler.active_layer)
 
-    def test_one_shot_hold_binding_deactivates_after_debounced_release(self):
+    def test_one_shot_hold_binding_keeps_layer_until_key_release(self):
         handler = self._create_handler(
             {
                 'up': 'layer-up-command',
@@ -637,9 +637,12 @@ class KeyboardHandlerLayerTests(unittest.TestCase):
         self._activate_layer(handler)
 
         handler.handle(self._event(ecodes.KEY_T, 1))
-        handler.handle(self._event(ecodes.KEY_T, 2))
+        self._advance(handler, 0.25)
+
+        self.assert_submitted_commands('layer-hold-command')
+        self.assertEqual('mod', handler.active_layer)
+
         handler.handle(self._event(ecodes.KEY_T, 0))
-        self._advance(handler, 0.3)
 
         self.assert_submitted_commands('layer-hold-command')
         self.assertIsNone(handler.active_layer)
@@ -900,33 +903,221 @@ class KeyboardHandlerLayerTests(unittest.TestCase):
                 self._advance(handler, 0.3)
                 self.assert_submitted_commands('press-command', 'release-command')
 
-    def test_hold_binding_fires_once_without_corrupting_next_tap(self):
+    def _hold_handler(self, binding, timing=None):
+        return KeyboardHandler(
+            self._keyboard_config({'KEY_A': binding}, timing),
+            clock=self.clock,
+            action_executor=self.action_executor,
+        )
+
+    def test_hold_runs_once_while_held_and_release_runs_nothing(self):
+        handler = self._hold_handler({'up': 'up-command', 'hold': 'hold-command'})
+
+        handler.handle(self._event(ecodes.KEY_A, 1))
+        self._advance(handler, 0.24)
+        self.run_command.assert_not_called()
+
+        self._advance(handler, 0.01)
+        self.assert_submitted_commands('hold-command')
+
+        handler.handle(self._event(ecodes.KEY_A, 2))
+        self._advance(handler, 1)
+        handler.handle(self._event(ecodes.KEY_A, 0))
+        self._advance(handler, 1)
+        self.assert_submitted_commands('hold-command')
+
+        self._tap(handler, ecodes.KEY_A)
+        self.assert_submitted_commands('hold-command', 'up-command')
+
+    def test_hold_does_not_need_key_repeat_events(self):
+        cases = {
+            'no key repeat': [],
+            'key repeat before the threshold': [2, 2],
+        }
+        for name, repeat_values in cases.items():
+            with self.subTest(name):
+                self.run_command.reset_mock()
+                handler = self._hold_handler({'hold': 'hold-command'})
+
+                handler.handle(self._event(ecodes.KEY_A, 1))
+                for repeat_value in repeat_values:
+                    handler.handle(self._event(ecodes.KEY_A, repeat_value))
+                self.run_command.assert_not_called()
+
+                self._advance(handler, 0.25)
+                self.assert_submitted_commands('hold-command')
+
+    def test_release_before_hold_threshold_runs_up_without_waiting(self):
+        handler = self._hold_handler({'up': 'up-command', 'hold': 'hold-command'})
+
+        handler.handle(self._event(ecodes.KEY_A, 1))
+        self._advance(handler, 0.24)
+        handler.handle(self._event(ecodes.KEY_A, 0))
+
+        self.assert_submitted_commands('up-command')
+        self._advance(handler, 1)
+        self.assert_submitted_commands('up-command')
+
+    def test_configured_hold_threshold_controls_hold(self):
+        handler = self._hold_handler(
+            {'up': 'up-command', 'hold': 'hold-command'},
+            timing={'hold_ms': 600},
+        )
+
+        handler.handle(self._event(ecodes.KEY_A, 1))
+        self._advance(handler, 0.59)
+        self.run_command.assert_not_called()
+
+        self._advance(handler, 0.01)
+        self.assert_submitted_commands('hold-command')
+
+    def test_hold_with_multi_tap_binding_resolves_one_event_per_sequence(self):
+        binding = {
+            'up': 'up-command',
+            'double_tap': 'double-tap-command',
+            'hold': 'hold-command',
+        }
+        # Each step is a key event value followed by the seconds to wait after it.
+        cases = {
+            'held first press': ([(1, 0.25), (0, 0.3)], ['hold-command']),
+            'single tap waits for the multi-tap window': ([(1, 0.05), (0, 0.3)], ['up-command']),
+            'double tap': ([(1, 0.05), (0, 0.05), (1, 0.05), (0, 0.3)], ['double-tap-command']),
+            'tap then long press is a double tap': (
+                [(1, 0.05), (0, 0.05), (1, 0.5), (0, 0.3)],
+                ['double-tap-command'],
+            ),
+        }
+        for name, (steps, expected_commands) in cases.items():
+            with self.subTest(name):
+                self.run_command.reset_mock()
+                handler = self._hold_handler(binding)
+
+                for event_value, seconds in steps:
+                    handler.handle(self._event(ecodes.KEY_A, event_value))
+                    self._advance(handler, seconds)
+
+                self.assert_submitted_commands(*expected_commands)
+
+    def test_single_tap_on_multi_tap_binding_is_not_resolved_early(self):
+        handler = self._hold_handler({'up': 'up-command', 'double_tap': 'double-tap-command'})
+
+        self._tap(handler, ecodes.KEY_A)
+        self._advance(handler, 0.19)
+        self.run_command.assert_not_called()
+
+        self._advance(handler, 0.01)
+        self.assert_submitted_commands('up-command')
+
+    def test_long_press_without_hold_binding_counts_as_a_tap(self):
+        handler = self._hold_handler({'up': 'up-command', 'double_tap': 'double-tap-command'})
+
+        handler.handle(self._event(ecodes.KEY_A, 1))
+        self._advance(handler, 1)
+        handler.handle(self._event(ecodes.KEY_A, 2))
+        handler.handle(self._event(ecodes.KEY_A, 0))
+        self._advance(handler, 0.2)
+
+        self.assert_submitted_commands('up-command')
+
+    def test_down_runs_on_press_beside_hold(self):
+        handler = self._hold_handler({'down': 'down-command', 'hold': 'hold-command'})
+
+        handler.handle(self._event(ecodes.KEY_A, 1))
+        self.assert_submitted_commands('down-command')
+
+        handler.handle(self._event(ecodes.KEY_A, 2))
+        self._advance(handler, 0.25)
+        handler.handle(self._event(ecodes.KEY_A, 0))
+
+        self.assert_submitted_commands('down-command', 'hold-command')
+
+    def test_layer_activated_by_hold_ignores_the_rest_of_that_press(self):
         handler = KeyboardHandler(
             self._keyboard_config(
                 {
+                    'KEY_V': {
+                        'up': '^layer mod once',
+                        'hold': '^layer mod',
+                        'layers': {
+                            'mod': {'up': '^default_layer'},
+                        },
+                    },
                     'KEY_A': {
-                        'up': 'up-command',
-                        'hold': 'hold-command',
+                        'hold': '^layer repeat',
+                        'layers': {
+                            'repeat': {'down': 'repeat-command'},
+                        },
                     },
                 }
             ),
             clock=self.clock,
             action_executor=self.action_executor,
         )
+        for key_code, layer_name in ((ecodes.KEY_V, 'mod'), (ecodes.KEY_A, 'repeat')):
+            with self.subTest(layer_name):
+                handler.handle(self._event(key_code, 1))
+                self._advance(handler, 0.25)
+                self.assertEqual(layer_name, handler.active_layer)
 
+                handler.handle(self._event(key_code, 2))
+                handler.handle(self._event(key_code, 0))
+                self._advance(handler, 0.3)
+
+                self.assertEqual(layer_name, handler.active_layer)
+                self.run_command.assert_not_called()
+                handler.deactivate_layer()
+
+    def test_hold_is_dropped_when_its_momentary_layer_ends_first(self):
+        handler = KeyboardHandler(
+            self._keyboard_config(
+                {'KEY_M': {'down': '^layer mod momentary'}},
+                layers={
+                    'mod': {
+                        'fallback': 'none',
+                        'bindings': {
+                            'KEY_A': {'hold': 'layer-hold-command'},
+                        },
+                    },
+                },
+            ),
+            clock=self.clock,
+            action_executor=self.action_executor,
+        )
+
+        handler.handle(self._event(ecodes.KEY_M, 1))
         handler.handle(self._event(ecodes.KEY_A, 1))
-        handler.handle(self._event(ecodes.KEY_A, 2))
-        handler.handle(self._event(ecodes.KEY_A, 2))
+        self._advance(handler, 0.1)
+        handler.handle(self._event(ecodes.KEY_M, 0))
+        self._advance(handler, 0.3)
         handler.handle(self._event(ecodes.KEY_A, 0))
         self._advance(handler, 0.3)
 
-        self.assert_submitted_commands('hold-command')
+        self.run_command.assert_not_called()
+        self.assertIsNone(handler.active_layer)
+
+    def test_hold_does_not_run_after_a_release_without_a_binding(self):
+        handler = KeyboardHandler(
+            self._keyboard_config(
+                {'KEY_A': {'hold': 'hold-command'}},
+                layers={
+                    'mod': {
+                        'fallback': 'none',
+                        'bindings': {
+                            'KEY_B': 'layer-command',
+                        },
+                    },
+                },
+            ),
+            clock=self.clock,
+            action_executor=self.action_executor,
+        )
 
         handler.handle(self._event(ecodes.KEY_A, 1))
+        handler.activate_layer('mod', 'KEY_SPACE')
         handler.handle(self._event(ecodes.KEY_A, 0))
         self._advance(handler, 0.3)
 
-        self.assert_submitted_commands('hold-command', 'up-command')
+        self.run_command.assert_not_called()
 
 
 if __name__ == '__main__':

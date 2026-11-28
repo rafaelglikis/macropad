@@ -7,6 +7,19 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Added the `timing.hold_ms` profile setting for the hold threshold, 250 ms by default.
+
+### Changed
+
+- `hold` now runs while the key is still down, once it has been held for the hold threshold, instead of after the
+  release. It no longer depends on keyboard key repeat.
+- A binding with `hold` and no `double_tap` or `triple_tap` now runs `up` on release without waiting for the multi-tap
+  window.
+- A long press on a key without a `hold` action now counts as a tap instead of running nothing.
+- `down` now runs on every press in bindings that also contain `hold`, `double_tap`, or `triple_tap`.
+
 ### Fixed
 
 - Ran `down` and `up` immediately when a binding contains both, so push-to-talk bindings always get a paired press and

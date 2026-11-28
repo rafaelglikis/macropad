@@ -5,6 +5,7 @@ from typing import Generic, TypeVar
 Key = TypeVar('Key')
 Value = TypeVar('Value')
 DEFAULT_MULTI_TAP_MS = 200
+DEFAULT_HOLD_MS = 250
 DEFAULT_ONE_SHOT_TIMEOUT_MS = 5000
 
 
@@ -91,6 +92,7 @@ class LayerConfig:
 @dataclass(frozen=True)
 class TimingConfig:
     multi_tap_ms: int = DEFAULT_MULTI_TAP_MS
+    hold_ms: int = DEFAULT_HOLD_MS
     one_shot_timeout_ms: int = DEFAULT_ONE_SHOT_TIMEOUT_MS
 
 
@@ -162,7 +164,7 @@ class ProfileConfig:
         if self.timing_fields:
             data['timing'] = {
                 field_name: getattr(self.keyboard.timing, field_name)
-                for field_name in ('multi_tap_ms', 'one_shot_timeout_ms')
+                for field_name in ('multi_tap_ms', 'hold_ms', 'one_shot_timeout_ms')
                 if field_name in self.timing_fields
             }
         return data
