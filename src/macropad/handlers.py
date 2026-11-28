@@ -109,26 +109,11 @@ class KeyboardHandler:
             if self._handle_activation_key_event(event, code):
                 return
 
-            context_layer = self._context_layer_for_event(event, code)
-            binding, resolved_layer = self._resolve_binding(code, context_layer)
-            if binding is None:
-                logger.debug(
-                    'no key binding for input event',
-                    extra=self._context(key=code, event=str(event)),
-                )
+            state = self._state_for_event(event, code)
+            if state is None:
                 return
 
-            layer_generation = self._layer_generation if self.active_layer else None
-            if not self._claim_one_shot_layer(code):
-                return
-
-            state = KeyState(
-                event=event,
-                binding=binding,
-                layer_generation=layer_generation,
-                resolved_layer=resolved_layer,
-            )
-            if binding.actions.keys().isdisjoint(SEQUENCE_EVENTS):
+            if state.binding.actions.keys().isdisjoint(SEQUENCE_EVENTS):
                 self._handle_immediate_event(code, state)
             else:
                 self._handle_sequence_event(code, state)
@@ -139,6 +124,44 @@ class KeyboardHandler:
                 state = self._key_states.get(code)
                 if state is not None and state.pressed:
                     del self._key_states[code]
+
+    def _state_for_event(self, event: KeyEvent, code) -> KeyState | None:
+        """Resolve a press to its binding, and a repeat or release to the binding of its press.
+
+        A layer may change while a key is down, and the key must still finish the press it started.
+        """
+        pressed = self._key_states.get(code)
+        if pressed is not None and pressed.pressed:
+            if event.event.value != event.key_down:
+                return replace(pressed, event=event)
+            # A second press without a release means that release was lost, so the state is stale.
+            del self._key_states[code]
+
+        context_layer = self._context_layer_for_event(event, code)
+        binding, resolved_layer = self._resolve_binding(code, context_layer)
+        if binding is None:
+            logger.debug(
+                'no key binding for input event',
+                extra=self._context(key=code, event=str(event)),
+            )
+            return None
+
+        layer_generation = self._layer_generation if self.active_layer else None
+        if not self._claim_one_shot_layer(code):
+            return None
+
+        return KeyState(
+            event=event,
+            binding=binding,
+            layer_generation=layer_generation,
+            resolved_layer=resolved_layer,
+        )
+
+    def forget_pressed_keys(self):
+        """Drop the keys that were down on a device that disappeared, as their releases are lost."""
+        self._key_states = {
+            code: state for code, state in self._key_states.items() if not state.pressed
+        }
 
     def _resolve_binding(self, code, context_layer=None):
         if self.active_layer:
@@ -247,8 +270,11 @@ class KeyboardHandler:
         event = state.event
         if event.event.value == event.key_up:
             self._run_event(code, state, 'up')
+        elif event.event.value == event.key_down:
+            self._key_states[code] = state
+            self._run_event(code, state, 'down')
         # Only a binding with nothing but `down` repeats while its key is held.
-        elif event.event.value == event.key_down or state.binding.actions.keys() == {'down'}:
+        elif state.binding.actions.keys() == {'down'}:
             self._run_event(code, state, 'down')
 
     def _handle_sequence_event(self, code, state: KeyState):
@@ -259,7 +285,12 @@ class KeyboardHandler:
 
         previous = self._key_states.get(code)
         if event.event.value == event.key_down:
-            taps = previous.taps if previous and not previous.held else 0
+            taps = previous.taps if previous else 0
+            if 'down' in state.binding.actions:
+                self._run_event(code, state, 'down')
+                if state.layer_generation is not None:
+                    # The key's own `down` may change the layer, which must not drop its hold.
+                    state = replace(state, layer_generation=self._layer_generation)
             # Only the first press of a sequence can become a hold; later ones count taps.
             times_hold = 'hold' in state.binding.actions and taps == 0
             self._key_states[code] = replace(
@@ -267,8 +298,6 @@ class KeyboardHandler:
                 taps=taps,
                 deadline=self._clock() + self._hold_seconds if times_hold else None,
             )
-            if 'down' in state.binding.actions:
-                self._run_event(code, state, 'down')
             return
 
         if state.binding.actions.keys().isdisjoint(MULTI_TAP_EVENTS):
@@ -298,10 +327,13 @@ class KeyboardHandler:
             if state.pressed:
                 # The state stays until the release, which must not run anything more.
                 self._key_states[code] = replace(state, deadline=None, held=True)
-                self._run_event(code, state, 'hold')
+                event_name = 'hold'
             else:
                 del self._key_states[code]
-                self._run_event(code, state, TAP_EVENT_NAMES.get(state.taps, 'triple_tap'))
+                event_name = TAP_EVENT_NAMES.get(state.taps, 'triple_tap')
+            # A delayed event is dropped once the layer it was resolved in has ended.
+            if state.layer_generation in (None, self._layer_generation):
+                self._run_event(code, state, event_name)
 
         if self._layer_deadline is not None and self._layer_deadline <= now:
             self.deactivate_layer()
@@ -310,10 +342,6 @@ class KeyboardHandler:
         self.action_executor.shutdown()
 
     def _run_event(self, code, state: KeyState, event_name: str):
-        layer_generation = state.layer_generation
-        if layer_generation is not None and layer_generation != self._layer_generation:
-            return
-
         try:
             if event_name not in state.binding.actions:
                 logger.debug(
@@ -346,7 +374,7 @@ class KeyboardHandler:
                         layer=state.resolved_layer,
                     )
         finally:
-            self._finish_one_shot_layer(state.event, code, layer_generation)
+            self._finish_one_shot_layer(state.event, code, state.layer_generation)
 
     def _claim_one_shot_layer(self, code):
         if not self.active_layer or not self.layer_once or code == self.layer_activation_key:

@@ -19,6 +19,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   window.
 - A long press on a key without a `hold` action now counts as a tap instead of running nothing.
 - `down` now runs on every press in bindings that also contain `hold`, `double_tap`, or `triple_tap`.
+- A key now keeps the binding its press resolved to until it is released, so a layer change while the key is down no
+  longer changes what its repeats and release run.
 
 ### Fixed
 
@@ -26,6 +28,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   release action instead of losing one of them.
 - Accepted keys with two evdev names, such as `KEY_MUTE`, in profiles, `macropad monitor`, and `macropad init`.
 - Stopped mouse-button events from crashing a keyboard worker; they are now ignored.
+- Rejected a momentary layer key that gains another event from a second profile fragment, which left the layer active
+  after the key was released.
 
 ## [0.4.1] - 2026-11-22
 

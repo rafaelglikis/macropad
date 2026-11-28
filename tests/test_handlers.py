@@ -1119,6 +1119,134 @@ class KeyboardHandlerLayerTests(unittest.TestCase):
 
         self.run_command.assert_not_called()
 
+    def test_release_runs_up_of_the_binding_its_press_resolved(self):
+        push_to_talk = {
+            'down': 'unmute-command',
+            'up': 'mute-command',
+        }
+        cases = {
+            'momentary layer released first': (
+                {
+                    'KEY_SPACE': {'down': '^layer mod momentary'},
+                    'KEY_M': {
+                        'up': 'base-command',
+                        'layers': {
+                            'mod': push_to_talk,
+                        },
+                    },
+                },
+                {'mod': {'fallback': 'base'}},
+                (
+                    (ecodes.KEY_SPACE, 1),
+                    (ecodes.KEY_M, 1),
+                    (ecodes.KEY_SPACE, 0),
+                    (ecodes.KEY_M, 0),
+                ),
+            ),
+            'layer without fallback activated while down': (
+                {
+                    'KEY_SPACE': {'down': '^layer mod'},
+                    'KEY_M': push_to_talk,
+                },
+                {'mod': {'fallback': 'none'}},
+                (
+                    (ecodes.KEY_M, 1),
+                    (ecodes.KEY_SPACE, 1),
+                    (ecodes.KEY_M, 2),
+                    (ecodes.KEY_M, 0),
+                ),
+            ),
+        }
+        for name, (bindings, layers, events) in cases.items():
+            with self.subTest(name):
+                self.run_command.reset_mock()
+                handler = KeyboardHandler(
+                    self._keyboard_config(bindings, layers=layers),
+                    clock=self.clock,
+                    action_executor=self.action_executor,
+                )
+
+                for key_code, value in events:
+                    handler.handle(self._event(key_code, value))
+
+                self.assert_submitted_commands('unmute-command', 'mute-command')
+
+    def test_down_that_changes_the_layer_does_not_drop_its_own_hold(self):
+        handler = KeyboardHandler(
+            self._keyboard_config(
+                {
+                    'KEY_A': {
+                        'up': 'base-command',
+                        'layers': {
+                            'mod': {
+                                'down': '^default_layer',
+                                'hold': 'hold-command',
+                            },
+                        },
+                    },
+                }
+            ),
+            clock=self.clock,
+            action_executor=self.action_executor,
+        )
+        handler.activate_layer('mod', 'KEY_SPACE')
+
+        handler.handle(self._event(ecodes.KEY_A, 1))
+        self._advance(handler, 0.25)
+        handler.handle(self._event(ecodes.KEY_A, 0))
+
+        self.assertIsNone(handler.active_layer)
+        self.assert_submitted_commands('hold-command')
+
+    def test_forgotten_pressed_key_runs_no_hold_and_keeps_released_taps(self):
+        handler = KeyboardHandler(
+            self._keyboard_config(
+                {
+                    'KEY_A': {'hold': 'hold-command'},
+                    'KEY_B': {
+                        'up': 'tap-command',
+                        'double_tap': 'double-tap-command',
+                    },
+                }
+            ),
+            clock=self.clock,
+            action_executor=self.action_executor,
+        )
+        handler.handle(self._event(ecodes.KEY_A, 1))
+        self._tap(handler, ecodes.KEY_B)
+
+        handler.forget_pressed_keys()
+        self._advance(handler, 0.3)
+
+        self.assert_submitted_commands('tap-command')
+
+    def test_press_after_a_lost_release_starts_a_new_press(self):
+        handler = KeyboardHandler(
+            self._keyboard_config(
+                {
+                    'KEY_A': {
+                        'hold': 'hold-command',
+                        'layers': {
+                            'mod': {
+                                'down': 'unmute-command',
+                                'up': 'mute-command',
+                            },
+                        },
+                    },
+                }
+            ),
+            clock=self.clock,
+            action_executor=self.action_executor,
+        )
+        handler.handle(self._event(ecodes.KEY_A, 1))
+        self._advance(handler, 0.25)
+        handler.activate_layer('mod', 'KEY_SPACE')
+
+        handler.handle(self._event(ecodes.KEY_A, 1))
+        handler.handle(self._event(ecodes.KEY_A, 0))
+
+        self.assert_submitted_commands('hold-command', 'unmute-command', 'mute-command')
+
 
 if __name__ == '__main__':
     unittest.main()

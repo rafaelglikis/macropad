@@ -151,10 +151,12 @@ class ProfileConfig:
     source: str = field(default='<profile>', repr=False, compare=False)
     layer_references: tuple[LayerReference, ...] = field(default=(), repr=False, compare=False)
     timing_fields: frozenset[str] = field(default_factory=frozenset, repr=False, compare=False)
+    written_key_paths: Mapping[str, str] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self):
         object.__setattr__(self, 'layer_references', tuple(self.layer_references))
         object.__setattr__(self, 'timing_fields', frozenset(self.timing_fields))
+        object.__setattr__(self, 'written_key_paths', FrozenDict(self.written_key_paths))
 
     def to_data(self) -> dict:
         data = {
