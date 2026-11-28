@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import yaml
@@ -103,7 +104,8 @@ def validate_profile_data(profile_data, source: str = '<profile>') -> ProfileCon
         'bindings',
     )
     layers = _parse_layers(profile_data.get('layers', {}), source, 'layers')
-    layers = _merge_layers(layers, inline_layers, source)
+    written_key_paths = _collect_written_key_paths(profile_data)
+    layers = _merge_layers(layers, inline_layers, source, written_key_paths)
     if 'timing' in profile_data:
         timing, timing_fields = _parse_timing(profile_data['timing'], source)
     else:
@@ -122,6 +124,7 @@ def validate_profile_data(profile_data, source: str = '<profile>') -> ProfileCon
         source=source,
         layer_references=_collect_layer_references(profile_data),
         timing_fields=timing_fields,
+        written_key_paths=written_key_paths,
     )
 
 
@@ -269,16 +272,19 @@ def _parse_binding(
             )
         actions[event_name] = _parse_actions(event_actions, source, event_path, event_name)
 
+    _require_down_only_momentary(actions, source, f'{path}.down')
+    return BindingConfig(actions=actions), inline_layers
+
+
+def _require_down_only_momentary(actions: dict, source: str, path: str) -> None:
     if len(actions) > 1 and any(
         _is_layer_mode_command(command, 'momentary') for command in actions.get('down', ())
     ):
         raise ProfileValidationError(
             source,
-            f'{path}.down',
+            path,
             'momentary layer command requires a down-only binding',
         )
-
-    return BindingConfig(actions=actions), inline_layers
 
 
 def _parse_inline_layers(layers, source: str, path: str) -> dict[str, BindingConfig]:
@@ -411,6 +417,33 @@ def _collect_layer_references(profile_data: dict) -> tuple[LayerReference, ...]:
     return tuple(references)
 
 
+def _collect_written_key_paths(profile_data: dict) -> dict[str, str]:
+    """Map the binding path under a key's primary name to the path with the name the profile wrote.
+
+    Merged bindings are stored under primary names, and a diagnostic must name the key as written.
+    """
+    bindings = profile_data.get('bindings', {})
+    written_keys = [
+        *(('bindings', key_name) for key_name in bindings),
+        *(
+            (f'layers.{layer_name}.bindings', key_name)
+            for key_name, binding in bindings.items()
+            if isinstance(binding, dict)
+            for layer_name in binding.get('layers', {})
+        ),
+        *(
+            (f'layers.{layer_name}.bindings', key_name)
+            for layer_name, layer in profile_data.get('layers', {}).items()
+            for key_name in layer.get('bindings', {})
+        ),
+    ]
+    return {
+        f'{section}.{PRIMARY_KEY_NAMES[key_name]}': f'{section}.{key_name}'
+        for section, key_name in written_keys
+        if PRIMARY_KEY_NAMES[key_name] != key_name
+    }
+
+
 def _collect_binding_references(
     bindings: dict,
     bindings_path: str,
@@ -461,6 +494,7 @@ def _merge_layers(
     target_layers: dict[str, LayerConfig],
     source_layers: dict[str, LayerConfig],
     source_name: str,
+    written_key_paths: Mapping[str, str],
 ) -> dict[str, LayerConfig]:
     merged_layers = dict(target_layers)
     for layer_name, source_layer in source_layers.items():
@@ -473,10 +507,11 @@ def _merge_layers(
             if key_name not in merged_bindings:
                 merged_bindings[key_name] = source_binding
                 continue
+            path = f'layers.{layer_name}.bindings.{key_name}'
             merged_bindings[key_name] = _merge_binding(
                 merged_bindings[key_name],
                 source_binding,
-                f'layers.{layer_name}.bindings.{key_name}',
+                written_key_paths.get(path, path),
                 source_name,
             )
         target_layer = merged_layers[layer_name]
@@ -517,6 +552,7 @@ def _merge_binding(
             f'{path}.{event_name}',
             'conflicts with an earlier profile fragment',
         )
+    _require_down_only_momentary(actions, source_name, path)
     return BindingConfig(actions=actions)
 
 
@@ -566,13 +602,19 @@ def merge_data(profile_datas: list[ProfileConfig]) -> ProfileConfig:
             if key_name not in merged_bindings:
                 merged_bindings[key_name] = source_binding
                 continue
+            path = f'bindings.{key_name}'
             merged_bindings[key_name] = _merge_binding(
                 merged_bindings[key_name],
                 source_binding,
-                f'bindings.{key_name}',
+                config.written_key_paths.get(path, path),
                 config.source,
             )
-        merged_layers = _merge_layers(merged_layers, config.keyboard.layers, config.source)
+        merged_layers = _merge_layers(
+            merged_layers,
+            config.keyboard.layers,
+            config.source,
+            config.written_key_paths,
+        )
         if config.keyboard.context is not None:
             merged_context = _merge_context(
                 merged_context,

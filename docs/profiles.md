@@ -27,10 +27,10 @@ keys are errors. `device` must be a non-empty string. `version` may be the strin
 base action.
 
 Use any key name exported by Linux evdev, such as `KEY_A`, `KEY_UP`, or `KEY_PLAYPAUSE`. Some keys have two evdev names,
-such as `KEY_MUTE` and `KEY_MIN_INTERESTING`. Either name binds the key, and naming the same key twice is an error.
-`macropad monitor` prints both names. A command string is shorthand for an `up` action. An event can run one command
-string or a non-empty list of commands, which are submitted in the listed order as independent detached processes. See
-[Action Execution And Security](security.md) for how Macropad runs them.
+such as `KEY_MUTE` and `KEY_MIN_INTERESTING`. Either name binds the key, and listing both names of one key in the same
+`bindings` mapping is an error. `macropad monitor` prints both names. A command string is shorthand for an `up` action.
+An event can run one command string or a non-empty list of commands, which are submitted in the listed order as
+independent detached processes. See [Action Execution And Security](security.md) for how Macropad runs them.
 
 ## Events
 
@@ -48,6 +48,10 @@ keyboard key repeat. Releasing the key after its `hold` ran does nothing more. O
 sequence can become a hold. A binding with `hold` and no multi-tap event runs `up` as soon as the key is released
 early. [Timing](#timing) configures both periods. Bindings containing only `down`, `up`, or both run each event
 immediately, which [Push To Talk](#push-to-talk) relies on.
+
+A key keeps the binding its press resolved to until it is released. If the [layer](#layers) changes while the key is
+down, its repeats and its release still run that binding. A `hold`, `double_tap`, or `triple_tap` that is still waiting
+is dropped when its layer ends first.
 
 ```yaml
 device: My Macro Keyboard

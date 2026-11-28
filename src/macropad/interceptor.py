@@ -324,6 +324,7 @@ def listen(device_name, handler, shutdown_event, status_callback=None):
                 if change.action == 'remove' and path in devices:
                     # A replacement can reuse this path before read_one reports ENODEV.
                     devices.pop(path).close()
+                    handler.forget_pressed_keys()
                     logger.warning('input device lost', extra={'device': device_name, 'path': path})
                     report('listening' if devices else 'waiting', devices)
 
@@ -383,6 +384,7 @@ def listen(device_name, handler, shutdown_event, status_callback=None):
                     )
                     device.close()
                     del devices[path]
+                    handler.forget_pressed_keys()
                     scan_pending = True
                     report('listening' if devices else 'waiting', devices)
 

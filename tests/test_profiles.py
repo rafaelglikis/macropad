@@ -310,22 +310,59 @@ class ProfileTests(unittest.TestCase):
             str(context.exception),
         )
 
-    def test_fragments_naming_one_key_differently_conflict_on_the_same_event(self):
+    def test_fragment_conflict_names_an_aliased_key_as_the_fragment_wrote_it(self):
+        cases = {
+            'bindings.KEY_MUTE.up': lambda key_name, command: self._profile_data(
+                bindings={key_name: command},
+            ),
+            'layers.mod.bindings.KEY_MUTE.up': lambda key_name, command: self._profile_data(
+                bindings={'KEY_A': '^layer mod'},
+                layers={'mod': {'bindings': {key_name: command}}},
+            ),
+        }
+        for path, profile_data in cases.items():
+            with self.subTest(path):
+                fragments = [
+                    profiles.validate_profile_data(profile_data(key_name, command), source=source)
+                    for source, key_name, command in (
+                        ('first.yml', 'KEY_MIN_INTERESTING', 'a-command'),
+                        ('second.yml', 'KEY_MUTE', 'another-command'),
+                    )
+                ]
+
+                with self.assertRaises(profiles.ProfileValidationError) as context:
+                    profiles.merge_data(fragments)
+
+                self.assertEqual(
+                    f'second.yml: {path}: conflicts with an earlier profile fragment',
+                    str(context.exception),
+                )
+
+    def test_merge_rejects_momentary_key_that_gains_an_event_from_another_fragment(self):
         fragments = [
-            profiles.validate_profile_data(
-                self._profile_data(bindings={key_name: command}),
-                source=source,
-            )
-            for source, key_name, command in (
-                ('first.yml', 'KEY_MUTE', 'a-command'),
-                ('second.yml', 'KEY_MIN_INTERESTING', 'another-command'),
+            profiles.validate_profile_data(self._profile_data(**profile_data), source=source)
+            for source, profile_data in (
+                (
+                    'first.yml',
+                    {
+                        'bindings': {'KEY_A': {'down': '^layer mod momentary'}},
+                        'layers': {'mod': {'fallback': 'none'}},
+                    },
+                ),
+                (
+                    'second.yml',
+                    {'bindings': {'KEY_A': {'hold': 'hold-command'}}},
+                ),
             )
         ]
 
         with self.assertRaises(profiles.ProfileValidationError) as context:
             profiles.merge_data(fragments)
 
-        self.assertIn('second.yml', str(context.exception))
+        self.assertEqual(
+            'second.yml: bindings.KEY_A: momentary layer command requires a down-only binding',
+            str(context.exception),
+        )
 
     def test_validation_rejects_unknown_key_name(self):
         profile_data = self._profile_data(

@@ -491,10 +491,12 @@ class ListenerTests(unittest.TestCase):
             None,
         ]
         scan = Mock(return_value=[old.path])
+        handler = Mock()
 
-        self.run_iterations([1.0, 1.4], scan, Mock(side_effect=[old, replacement]))
+        self.run_iterations([1.0, 1.4], scan, Mock(side_effect=[old, replacement]), handler)
 
         old.read_one.assert_called_once_with()
+        handler.forget_pressed_keys.assert_called_once_with()
         self.assertTrue(old.closed)
         self.assertTrue(replacement.grabbed)
         self.assertTrue(replacement.closed)
@@ -729,6 +731,7 @@ class ListenerTests(unittest.TestCase):
         self.assertTrue(lost_device.closed)
         self.assertTrue(healthy_device.closed)
         healthy_device.read_one.assert_called_once_with()
+        handler.forget_pressed_keys.assert_called_once_with()
         handler.tick.assert_called_once_with()
 
     def test_listener_reconnects_after_all_matching_devices_are_lost(self):

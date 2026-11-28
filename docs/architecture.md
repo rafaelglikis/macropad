@@ -231,7 +231,9 @@ listener thread from monotonic deadlines. A press that is still down after `hold
 binding with double-tap or triple-tap events is counted once `multi_tap_ms` has passed without another event. One-shot
 layers use `one_shot_timeout_ms` through the same threadless mechanism. Omitted timing fields retain the 250 ms, 200 ms,
 and 5,000 ms defaults. Hold recognition is timed from the press and ignores evdev kernel-repeat events. The handler
-drops the repeats and the release of a key whose hold ran, because the hold may have changed the active layer.
+drops the repeats and the release of a key whose hold ran, because the hold may have changed the active layer. A press
+latches its binding, so the repeats and the release of that key run the same binding after a layer change. When an input
+device disappears, the interceptor tells the handler to forget the keys that were down, whose releases are lost.
 
 Manual layers resolve first, followed by the command-selected context layer and then base bindings.
 Each `LayerConfig` stops fallback when set to `fallback: none`. Context commands are trusted shell
@@ -242,7 +244,7 @@ fallback consumes the one-shot layer. Toggle and momentary activation-key events
 before normal lookup: toggle release always deactivates its layer, while momentary release restores
 an immutable snapshot of the previous layer state. Nested snapshots discard states whose activation
 keys were released while hidden. Every transition increments the layer generation, preventing pending
-events from a replaced manual layer from executing later. Momentary transitions are intentionally
+hold and tap events from a replaced manual layer from executing later. Momentary transitions are intentionally
 excluded from desktop notifications.
 
 Actions are trusted shell strings. Each worker may have at most eight active actions; additional
@@ -415,11 +417,13 @@ prevent headless startup or event handling.
 `config.py` contains only immutable value objects:
 
 - `ProfileConfig` owns the device name, profile version, keyboard configuration, diagnostic source,
-  deferred layer-reference paths, and explicit timing-field metadata used by merged validation.
+  deferred layer-reference paths, the binding paths of keys written under a second evdev name, and explicit timing-field
+  metadata used by merged validation.
 - `KeyboardConfig` owns base bindings, named layers, effective timing, and optional context
   configuration.
 - `ContextConfig` owns the trusted application query command and exact output-to-layer mappings.
-- `TimingConfig` owns the multi-tap resolution and one-shot layer deadlines in milliseconds.
+- `TimingConfig` owns the multi-tap resolution window, the hold threshold, and the one-shot layer deadline in
+  milliseconds.
 - `LayerConfig` owns layer bindings, effective base-fallback policy, and whether that policy was
   explicitly configured for fragment merging.
 - `BindingConfig` maps event names to command tuples.
