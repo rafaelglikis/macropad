@@ -29,14 +29,18 @@ class MonitorCommandTests(unittest.TestCase):
         self.assertEqual({'Macro Keyboard'}, device_names)
 
     def test_key_aliases_keep_a_copyable_primary_name(self):
-        with patch.object(
-            monitor.ecodes,
-            'KEY',
-            {152: ['KEY_COFFEE', 'KEY_SCREENLOCK']},
-        ):
-            key_name = monitor._key_name(152)
+        cases = {
+            'tuple of aliases': ('KEY_COFFEE', 'KEY_SCREENLOCK'),
+            'list of aliases': ['KEY_COFFEE', 'KEY_SCREENLOCK'],
+        }
+        for name, evdev_value in cases.items():
+            with self.subTest(name), patch.object(monitor.ecodes, 'KEY', {152: evdev_value}):
+                key_name = monitor._key_name(152)
 
-        self.assertEqual('KEY_COFFEE (alias: KEY_SCREENLOCK)', key_name)
+            self.assertEqual('KEY_COFFEE (alias: KEY_SCREENLOCK)', key_name)
+
+    def test_key_without_a_name_shows_its_code(self):
+        self.assertEqual(f'KEY_{ecodes.BTN_LEFT}', monitor._key_name(ecodes.BTN_LEFT))
 
     def test_monitor_arguments_support_listing_and_exact_device_name(self):
         with patch('sys.argv', ['macropad', 'monitor']):

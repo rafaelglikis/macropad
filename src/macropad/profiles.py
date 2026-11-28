@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 
 import yaml
-from evdev import ecodes
 
 from .config import (
     BindingConfig,
@@ -13,6 +12,7 @@ from .config import (
     ProfileValidationError,
     TimingConfig,
 )
+from .keycodes import PRIMARY_KEY_NAMES
 
 PROFILE_FIELDS = {'device', 'version', 'timing', 'context', 'bindings', 'layers'}
 EVENT_NAMES = {'up', 'down', 'hold', 'double_tap', 'triple_tap'}
@@ -20,11 +20,6 @@ TOGGLE_EVENT_NAMES = {'up', 'double_tap', 'triple_tap'}
 TIMING_BOUNDS = {
     'multi_tap_ms': (1, 5000),
     'one_shot_timeout_ms': (1, 3_600_000),
-}
-KEY_NAMES = {
-    key_name
-    for key_names in ecodes.KEY.values()
-    for key_name in (key_names if isinstance(key_names, list) else [key_names])
 }
 
 
@@ -206,12 +201,22 @@ def _parse_bindings(
 
     parsed_bindings = {}
     inline_layer_bindings = {}
+    written_names = {}
     for key_name, binding in bindings.items():
         key_path = f'{path}.{key_name}'
         if not isinstance(key_name, str) or not key_name.strip():
             raise ProfileValidationError(source, path, 'key names must be non-empty strings')
-        if key_name not in KEY_NAMES:
+        if key_name not in PRIMARY_KEY_NAMES:
             raise ProfileValidationError(source, key_path, 'unknown evdev key name')
+        # Bindings are stored under the primary name, which is how the handler names a key event.
+        primary_name = PRIMARY_KEY_NAMES[key_name]
+        if primary_name in written_names:
+            raise ProfileValidationError(
+                source,
+                key_path,
+                f'names the same key as {written_names[primary_name]}',
+            )
+        written_names[primary_name] = key_name
 
         parsed_binding, binding_layers = _parse_binding(
             binding,
@@ -219,9 +224,9 @@ def _parse_bindings(
             key_path,
             allow_inline_layers=allow_inline_layers,
         )
-        parsed_bindings[key_name] = parsed_binding
+        parsed_bindings[primary_name] = parsed_binding
         for layer_name, layer_binding in binding_layers.items():
-            inline_layer_bindings.setdefault(layer_name, {})[key_name] = layer_binding
+            inline_layer_bindings.setdefault(layer_name, {})[primary_name] = layer_binding
 
     return parsed_bindings, {
         layer_name: LayerConfig(bindings=layer_bindings)

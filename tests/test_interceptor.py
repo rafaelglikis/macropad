@@ -4,7 +4,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, call, patch
 
+from evdev import ecodes
+
 from macropad import interceptor
+from macropad.keycodes import PRIMARY_KEY_NAMES
 
 
 class FakeInputDevice:
@@ -184,6 +187,16 @@ class DeviceAccessProbeTests(unittest.TestCase):
 
 
 class DeviceDetectionTests(unittest.TestCase):
+    def test_captured_key_name_is_one_bindable_name(self):
+        cases = {
+            'aliased key': (ecodes.KEY_MUTE, PRIMARY_KEY_NAMES['KEY_MUTE']),
+            'plain key': (ecodes.KEY_A, 'KEY_A'),
+            'code without a key name': (ecodes.BTN_LEFT, f'KEY_{ecodes.BTN_LEFT}'),
+        }
+        for name, (code, expected) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(expected, interceptor._key_name(code))
+
     def test_detect_returns_name_and_closes_selected_device(self):
         device = FakeInputDevice('/dev/input/event2', 'Macro Keyboard', active_keys=(30,))
 

@@ -27,6 +27,7 @@ dependency direction, process lifecycle, or the profile and event flows change.
 | `diagnostics.py`       | Classifies input access, profiles, notifications, installation paths, and environment checks.                                          |
 | `validation.py`        | Loads complete validation candidates, collects file and merged errors, and renders validation reports.                                 |
 | `config.py`            | Defines the deeply immutable, picklable profile configuration model and validation error type.                                         |
+| `keycodes.py`          | Normalizes evdev key-code names, including aliased codes, into the primary names that profiles and handlers share.                     |
 | `profiles.py`          | Loads strict YAML and validates, normalizes, groups, and merges profile configurations.                                                |
 | `supervisor.py`        | Reconciles desired profiles with worker slots, owns child processes, applies restart backoff, and enforces bounded shutdown.           |
 | `worker.py`            | Defines the child-process entry point, installs the worker signal handler, constructs the keyboard handler, and owns handler shutdown. |
@@ -70,6 +71,7 @@ flowchart TD
     Init --> Service
 
     Monitor --> Interceptor
+    Monitor --> Keycodes
     Status --> RuntimeStatus
     Status --> Service
 
@@ -83,6 +85,7 @@ flowchart TD
     Validation --> Profiles
     Validation --> Config
     Profiles --> Config[config.py]
+    Profiles --> Keycodes[keycodes.py]
     ProfileWatcher --> Watchdog[watchdog]
     Service --> Systemd[systemctl]
     Service --> Journal[journalctl]
@@ -98,8 +101,11 @@ flowchart TD
     Handler --> Config
     Handler --> Actions[actions.py]
     Handler --> Notifications
+    Handler --> Keycodes
 
+    Interceptor --> Keycodes
     Interceptor --> Evdev[evdev]
+    Keycodes --> Evdev
     Interceptor --> Udev[pyudev input-device monitor]
     Actions --> Shell[detached shell processes]
     Notifications -. optional .-> Notify2[notify2 and DBus]

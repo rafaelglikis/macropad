@@ -9,6 +9,8 @@ import evdev
 import pyudev
 from evdev import InputDevice, ecodes
 
+from .keycodes import key_names
+
 logger = logging.getLogger(__name__)
 DEVICE_GONE_ERRNOS = (errno.ENOENT, errno.ENODEV)
 _reported_device_errors: set[tuple[str, str, int | None]] = set()
@@ -174,10 +176,8 @@ def print_device_info(device: InputDevice):
 
 
 def _key_name(code: int) -> str:
-    key_name = ecodes.KEY.get(code, f'KEY_{code}')
-    if isinstance(key_name, list):
-        return key_name[0] if key_name else f'KEY_{code}'
-    return key_name
+    names = key_names(code)
+    return names[0] if names else f'KEY_{code}'
 
 
 def _preferred_key_code(key_codes) -> int:
