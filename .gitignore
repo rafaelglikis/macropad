@@ -6,3 +6,4 @@ profiles/*
 .venv
 dist/
 *.egg-info/
+.scratch/
